@@ -145,12 +145,50 @@ class AdminController extends Controller
         return redirect()->route('admin.package.show', $packageId)
             ->with('success', 'Soal berhasil dihapus.');
     }
-    public function history()
+   // MENU RIWAYAT SEMUA USER (DENGAN SEARCH & SORT)
+    public function history(Request $request)
     {
-        // Ambil SEMUA sesi ujian dari SEMUA user
-        $histories = ExamSession::with(['user', 'package']) // Load user & paket
-                        ->orderBy('created_at', 'desc')
-                        ->get();
+        // 1. Mulai Query dasar
+        $query = ExamSession::with(['user', 'package']);
+
+        // 2. Logika SEARCH (Cari Nama, Email, atau Judul Paket)
+        if ($request->has('search') && $request->search != null) {
+            $search = $request->search;
+            $query->where(function($q) use ($search) {
+                $q->whereHas('user', function($u) use ($search) {
+                    $u->where('name', 'like', "%{$search}%")
+                      ->orWhere('email', 'like', "%{$search}%");
+                })
+                ->orWhereHas('package', function($p) use ($search) {
+                    $p->where('title', 'like', "%{$search}%");
+                });
+            });
+        }
+
+        // 3. Logika SORT (Pengurutan)
+        $sort = $request->sort ?? 'date_desc'; // Default: Terbaru
+
+        switch ($sort) {
+            case 'score_high':
+                $query->orderBy('score', 'desc');
+                break;
+            case 'score_low':
+                $query->orderBy('score', 'asc');
+                break;
+            case 'violation_high':
+                $query->orderBy('violation_count', 'desc'); // Pantau yang curang
+                break;
+            case 'date_asc':
+                $query->orderBy('created_at', 'asc');
+                break;
+            default: // date_desc
+                $query->orderBy('created_at', 'desc');
+                break;
+        }
+
+        // 4. Eksekusi dengan Pagination (10 data per halaman)
+        // Gunakan paginate() bukan get()
+        $histories = $query->paginate(10);
 
         return view('admin.history.index', compact('histories'));
     }
